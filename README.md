@@ -7,7 +7,6 @@ resolve-plugin
 [![NPM](https://nodei.co/npm/resolve-plugin.svg?downloads=true&stars=true)](https://nodei.co/npm/resolve-plugin/)
 
 [![github (project stars)](https://img.shields.io/github/stars/rse/resolve-plugin?logo=github&label=project%20stars&color=%233377aa)](https://github.com/rse/resolve-plugin)
-[![github (project license)](https://img.shields.io/github/license/rse/resolve-plugin?logo=github&label=project%20license&color=%233377aa)](https://github.com/rse/resolve-plugin)
 [![github (author stars)](https://img.shields.io/github/stars/rse?logo=github&label=author%20stars&color=%233377aa)](https://github.com/rse)
 [![github (author followers)](https://img.shields.io/github/followers/rse?label=author%20followers&logo=github&color=%234477aa)](https://github.com/rse)
 
@@ -15,9 +14,9 @@ Abstract
 --------
 
 This is a small ESM-only Node.js library with a single function `resolvePlugin()`, which locates a
-dynamically loadable plugin of an application through either an environment variable, local path or
-dedicated NPM package. It only resolves the plugin to specifiers and URLs and never loads the plugin
-itself.
+dynamically loadable plugin of an application through either an environment variable, a local path,
+or a dedicated NPM package. It only resolves the plugin to specifiers and URLs and never loads the
+plugin itself.
 
 Installation
 ------------
@@ -102,9 +101,9 @@ has one of the following origins, of which only the enabled ones are resolved:
    these locations, and `<app>-plugin-<plugin>` is just the fallback. The field `specifier` in the result 
    entries tells which one was found.
 
-The function throws an error if the application name cannot be guessed, if the file of the
-environment variable does not exist, or if an external package was found only in broken form,
-e.g. without a main entry point.
+The function throws an error if the application name cannot be guessed, if the plugin name is empty
+or contains a path separator, if the file of the environment variable does not exist, or if an
+external package was found only in broken form, e.g. without a main entry point.
 
 > **Notice:** With `ext` enabled, plugins are also searched from the current working directory, so an
 > application which loads the resolved plugins executes code from there. Run it in trusted

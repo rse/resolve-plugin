@@ -46,8 +46,6 @@
     ],
     "files": [
         "dst/**/*",
-        "CHANGELOG.md",
-        "LICENSE.txt",
         "README.md"
     ],
     "scripts": {

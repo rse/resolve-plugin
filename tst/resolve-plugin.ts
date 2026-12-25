@@ -38,7 +38,8 @@ describe("resolvePlugin", () => {
     }
 
     /*  create a plugin package and return the path of its entry file  */
-    const install = (dir: string, config: object = { exports: "./main.js" }, entry = "main.js", name = "foo-plugin-bar") => {
+    const install = (dir: string, options: { name?: string, config?: object, entry?: string } = {}) => {
+        const { name = "foo-plugin-bar", config = { exports: "./main.js" }, entry = "main.js" } = options
         write(dir, `node_modules/${name}/package.json`,
             JSON.stringify({ name, type: "module", ...config }))
         return write(dir, `node_modules/${name}/${entry}`, "export default \"bar\"\n")
@@ -105,7 +106,7 @@ describe("resolvePlugin", () => {
             write(app, "dst/package.json", JSON.stringify({ type: "module" }))
             const main = write(app, "dst/app.js")
             const int  = write(app, "dst/foo-plugin-bar.js")
-            const ext  = install(app, undefined, undefined, name)
+            const ext  = install(app, { name })
             fs.symlinkSync(main, path.join(root, "foo"))
             for (const script of [ main, main.replace(/\.js$/, ""), path.join(root, "foo") ]) {
                 process.argv[1] = script
@@ -126,7 +127,7 @@ describe("resolvePlugin", () => {
         it("supports disabling the guessed scope", async () => {
             write(app, "package.json", JSON.stringify({ name: "@acme/foo" }))
             const file = install(cwd)
-            install(cwd, undefined, undefined, name)
+            install(cwd, { name })
             assert.deepEqual(await resolveAll("bar", { self, scope: "" }), [ external(file) ])
         })
 
@@ -148,7 +149,7 @@ describe("resolvePlugin", () => {
 
         it("ignores failures of disabled origins", async () => {
             process.env.FOO_PLUGIN_BAR = "missing.js"
-            install(cwd, {})
+            install(cwd, { config: {} })
             assert.deepEqual(await resolvePlugin("bar", { app: "foo", self }), [])
         })
     })
@@ -208,7 +209,7 @@ describe("resolvePlugin", () => {
         it("prefers a scoped package over an unscoped one", async () => {
             const name     = "@acme/foo-plugin-bar"
             const unscoped = install(cwd)
-            const scoped   = install(modules, undefined, undefined, name)
+            const scoped   = install(modules, { name })
             for (const scope of [ "acme", "@acme" ])
                 assert.deepEqual(await resolveAll("bar", { app: "foo", self, scope }), [ external(scoped, name) ])
             assert.deepEqual(await resolveAll("bar", { app: "foo", self }), [ external(unscoped) ])
@@ -220,7 +221,7 @@ describe("resolvePlugin", () => {
         })
 
         it("ignores a scoped package without a given scope", async () => {
-            install(cwd, undefined, undefined, "@acme/foo-plugin-bar")
+            install(cwd, { name: "@acme/foo-plugin-bar" })
             assert.deepEqual(await resolveAll("bar", { app: "foo", self }), [])
         })
 
@@ -236,7 +237,7 @@ describe("resolvePlugin", () => {
         ]
         for (const [ title, config, entry ] of entries) {
             it(`supports entry point through ${title}`, async () => {
-                const file = install(cwd, config, entry)
+                const file = install(cwd, { config, entry })
                 assert.deepEqual(await resolveAll("bar", { app: "foo", self }), [ external(file) ])
             })
         }
@@ -250,7 +251,7 @@ describe("resolvePlugin", () => {
         ]
         for (const [ title, config, message ] of failures) {
             it(`rejects a package ${title}`, async () => {
-                install(cwd, config)
+                install(cwd, { config })
                 await assert.rejects(resolveAll("bar", { app: "foo", self }), message)
             })
         }
@@ -261,7 +262,7 @@ describe("resolvePlugin", () => {
         })
 
         it("prefers a later working package over an earlier broken one", async () => {
-            install(cwd, {})
+            install(cwd, { config: {} })
             const file = install(app)
             assert.deepEqual(await resolveAll("bar", { app: "foo", self }), [ external(file) ])
         })

@@ -4,8 +4,8 @@
 **  Licensed under MIT <https://spdx.org/licenses/MIT>
 */
 
-import fs                               from "node:fs"
-import { createRequire }                from "node:module"
+import type { Stats }                   from "node:fs"
+import fs                               from "node:fs/promises"
 import path                             from "node:path"
 import process                          from "node:process"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -40,16 +40,41 @@ type PackageConfig = {
 /*  error for invalid targets in the "exports" field of a "package.json" file  */
 class InvalidTargetError extends Error {}
 
+/*  determine the status of a path (undefined: not existing)  */
+const statPath = async (file: string): Promise<Stats | undefined> => {
+    try {
+        return await fs.stat(file)
+    }
+    catch (error: unknown) {
+        const code = (error as NodeJS.ErrnoException).code
+        if (code === "ENOENT" || code === "ENOTDIR")
+            return undefined
+        throw error
+    }
+}
+
+/*  find the first existing file  */
+const findFile = async (files: string[]): Promise<string | undefined> => {
+    for (const file of files)
+        if ((await statPath(file))?.isFile())
+            return file
+    return undefined
+}
+
+/*  convert the path of an existing file into a URL, with symbolic links resolved  */
+const fileToURL = async (file: string): Promise<string> =>
+    pathToFileURL(await fs.realpath(file)).href
+
 /*  read the "package.json" file of a directory  */
-const readPackage = (dir: string): PackageConfig | undefined => {
+const readPackage = async (dir: string): Promise<PackageConfig | undefined> => {
     const file = path.join(dir, "package.json")
-    if (!fs.existsSync(file))
+    if (!(await statPath(file))?.isFile())
         return undefined
     try {
-        const config: unknown = JSON.parse(fs.readFileSync(file, "utf8"))
+        const config: unknown = JSON.parse(await fs.readFile(file, "utf8"))
         if (typeof config !== "object" || config === null)
             throw new TypeError("not a JSON object")
-        return config as PackageConfig
+        return config
     }
     catch (cause: unknown) {
         throw new Error(`invalid package configuration "${file}"`, { cause })
@@ -65,27 +90,38 @@ const determineDirs = (base: string): string[] => {
     return dirs
 }
 
+/*  find the legacy main entry point of a directory  */
+const findLegacyMain = async (dir: string, main: unknown): Promise<string | undefined> => {
+    const files = [ "index.js", "index.json", "index.node" ]
+    if (typeof main === "string")
+        files.unshift(...[ "", ".js", ".json", ".node", "/index.js", "/index.json", "/index.node" ]
+            .map((suffix) => `${main}${suffix}`))
+    return findFile(files.map((file) => path.join(dir, file)))
+}
+
 /*  guess the URL of the calling module from the main script of the process  */
-const guessSelf = (): string => {
-    const fallback = path.resolve("index.js")
-    const script   = process.argv[1]
-    if (!script)
-        return pathToFileURL(fallback).href
+const guessSelf = async (): Promise<string> => {
+    const fallback = pathToFileURL(path.resolve("index.js")).href
+    if (!process.argv[1])
+        return fallback
+    const script = path.resolve(process.argv[1])
     try {
         /*  honor omitted extensions, directories and symbolic links, like Node.js does  */
-        return pathToFileURL(createRequire(fallback).resolve(path.resolve(script))).href
+        const file = await findFile([ "", ".js", ".json", ".node" ].map((suffix) => `${script}${suffix}`)) ??
+            await findLegacyMain(script, (await readPackage(script))?.main)
+        return file !== undefined ? await fileToURL(file) : fallback
     }
     catch {
-        return pathToFileURL(fallback).href
+        return fallback
     }
 }
 
 /*  guess the application name and scope from the nearest named package enclosing a module  */
-const guessApp = (self: string): { app?: string, scope?: string } => {
+const guessApp = async (self: string): Promise<{ app?: string, scope?: string }> => {
     for (const dir of determineDirs(self)) {
         if (path.basename(dir) === "node_modules")
             break
-        const name  = readPackage(dir)?.name
+        const name  = (await readPackage(dir))?.name
         const match = typeof name === "string" ? /^(?:@([^/]+)\/)?([^/]+)$/.exec(name) : null
         if (match !== null)
             return { scope: match[1], app: match[2] }
@@ -141,7 +177,7 @@ const resolveTarget = (dir: string, target: unknown): string | null | undefined 
 }
 
 /*  resolve the main entry point of a package through its "exports" field  */
-const resolveExports = (dir: string, exports: unknown): string => {
+const resolveExports = async (dir: string, exports: unknown): Promise<string> => {
     let target = exports
     if (typeof exports === "object" && exports !== null && !Array.isArray(exports)) {
         const keys  = Object.keys(exports)
@@ -156,13 +192,13 @@ const resolveExports = (dir: string, exports: unknown): string => {
     const file = resolveTarget(dir, target)
     if (typeof file !== "string")
         throw new Error(`no "exports" main defined in package "${dir}"`)
-    if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile())
+    if (!(await statPath(file))?.isFile())
         throw new Error(`"exports" main "${file}" not found in package "${dir}"`)
     return file
 }
 
 /*  resolve the main entry point of a package, like the ESM resolver of Node.js does  */
-const resolvePackage = (name: string, base: string): string | undefined => {
+const resolvePackage = async (name: string, base: string): Promise<string | undefined> => {
     if (!/^(?:@[^\\/%]+\/)?[^.\\/%][^\\/%]*$/.test(name))
         throw new Error(`invalid package name "${name}"`)
     const dirs = determineDirs(base)
@@ -171,7 +207,7 @@ const resolvePackage = (name: string, base: string): string | undefined => {
     for (const dir of dirs) {
         if (path.basename(dir) === "node_modules")
             break
-        const config = readPackage(dir)
+        const config = await readPackage(dir)
         if (config !== undefined) {
             if (config.name === name && (config.exports ?? null) !== null)
                 return resolveExports(dir, config.exports)
@@ -180,29 +216,25 @@ const resolvePackage = (name: string, base: string): string | undefined => {
     }
 
     /*  find nearest installed package  */
-    const dir = dirs.map((dir) => path.join(dir, "node_modules", name))
-        .find((dir) => fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory())
+    let dir: string | undefined
+    for (const candidate of dirs.map((parent) => path.join(parent, "node_modules", name))) {
+        if ((await statPath(candidate))?.isDirectory()) {
+            dir = candidate
+            break
+        }
+    }
     if (dir === undefined)
         return undefined
-    const { main, exports } = readPackage(dir) ?? {}
+    const { main, exports } = await readPackage(dir) ?? {}
     if ((exports ?? null) !== null)
         return resolveExports(dir, exports)
 
     /*  fallback to legacy main entry point  */
-    const files = [ "index.js", "index.json", "index.node" ]
-    if (typeof main === "string")
-        files.unshift(...[ "", ".js", ".json", ".node", "/index.js", "/index.json", "/index.node" ]
-            .map((suffix) => `${main}${suffix}`))
-    const entry = files.map((file) => path.join(dir, file))
-        .find((file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile())
+    const entry = await findLegacyMain(dir, main)
     if (entry === undefined)
         throw new Error(`no main entry point found in package "${dir}"`)
     return entry
 }
-
-/*  convert the path of an existing file into a URL, with symbolic links resolved  */
-const fileToURL = (file: string): string =>
-    pathToFileURL(fs.realpathSync(file)).href
 
 /*  determine base URLs for resolving globally installed NPM packages  */
 const determineGlobals = async (): Promise<string[]> => {
@@ -234,8 +266,8 @@ let globals: Promise<string[]> | undefined
 /*  resolve all variants of a plugin, in order of precedence  */
 export const resolvePlugin = async (plugin: string, options: ResolvePluginOptions = {}): Promise<ResolvePluginResult[]> => {
     /*  determine options, with guessed fallback values  */
-    const self    = options.self ?? guessSelf()
-    const guessed = options.app === undefined || options.scope === undefined ? guessApp(self) : {}
+    const self    = options.self ?? await guessSelf()
+    const guessed = options.app === undefined || (options.ext && options.scope === undefined) ? await guessApp(self) : {}
     const app     = options.app   ?? guessed.app
     const scope   = options.scope ?? guessed.scope
     const env     = options.env   ?? false
@@ -243,6 +275,8 @@ export const resolvePlugin = async (plugin: string, options: ResolvePluginOption
     const ext     = options.ext   ?? false
     if (!app)
         throw new Error(`cannot guess application name for "${self}": use option "app"`)
+    if (!/^[^\\/]+$/.test(plugin))
+        throw new Error(`invalid plugin name "${plugin}"`)
 
     /*  determine unscoped plugin name and prepare for resolving  */
     const name = `${app}-plugin-${plugin}`
@@ -254,9 +288,9 @@ export const resolvePlugin = async (plugin: string, options: ResolvePluginOption
         const envFile = process.env[envName]
         if (envFile) {
             const file = path.resolve(envFile)
-            if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile())
+            if (!(await statPath(file))?.isFile())
                 throw new Error(`plugin file "${file}" not found (environment variable "${envName}")`)
-            resolved.push({ origin: "env", specifier: envFile, url: fileToURL(file) })
+            resolved.push({ origin: "env", specifier: envFile, url: await fileToURL(file) })
         }
     }
 
@@ -265,8 +299,8 @@ export const resolvePlugin = async (plugin: string, options: ResolvePluginOption
         const selfFile = fileURLToPath(self)
         const internal = `./${name}${path.extname(selfFile)}`
         const file     = path.resolve(path.dirname(selfFile), internal)
-        if (fs.statSync(file, { throwIfNoEntry: false })?.isFile())
-            resolved.push({ origin: "int", specifier: internal, url: fileToURL(file) })
+        if ((await statPath(file))?.isFile())
+            resolved.push({ origin: "int", specifier: internal, url: await fileToURL(file) })
     }
 
     /*  honor external plugin package, with globally installed ones checked after local ones  */
@@ -285,9 +319,9 @@ export const resolvePlugin = async (plugin: string, options: ResolvePluginOption
         let failure:  unknown
         for (const { specifier, base } of candidates) {
             try {
-                const entry = resolvePackage(specifier, base)
+                const entry = await resolvePackage(specifier, base)
                 if (entry !== undefined) {
-                    external = { origin: "ext", specifier, url: fileToURL(entry) }
+                    external = { origin: "ext", specifier, url: await fileToURL(entry) }
                     break
                 }
             }
