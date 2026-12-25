@@ -14,9 +14,10 @@ resolve-plugin
 Abstract
 --------
 
-This is a small ESM-only Node.js library with a single function `resolvePlugin()`, which locates the
-dynamically loadable plugins of an application. It only resolves plugins to specifiers and URLs and
-never loads them itself.
+This is a small ESM-only Node.js library with a single function `resolvePlugin()`, which locates a
+dynamically loadable plugin of an application through either an environment variable, local path or
+dedicated NPM package. It only resolves the plugin to specifiers and URLs and never loads the plugin
+itself.
 
 Installation
 ------------
