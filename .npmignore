@@ -1,0 +1,6 @@
+.ase
+etc
+node_modules
+package-lock.json
+src
+tst

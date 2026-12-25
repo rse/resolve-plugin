@@ -1,0 +1,59 @@
+{
+    "name":                                 "resolve-plugin",
+    "description":                          "Resolve Application Plugins in Node.js",
+    "keywords":                             [ "plugin", "resolve", "resolver", "esm", "npm", "global" ],
+    "homepage":                             "https://github.com/rse/resolve-plugin",
+    "repository":                           { "url": "git+https://github.com/rse/resolve-plugin.git", "type": "git" },
+    "bugs":                                 { "url": "https://github.com/rse/resolve-plugin/issues" },
+    "version":                              "0.9.0",
+    "license":                              "MIT",
+    "author": {
+        "name":                             "Dr. Ralf S. Engelschall",
+        "email":                            "rse@engelschall.com",
+        "url":                              "https://engelschall.com"
+    },
+    "type":                                 "module",
+    "types":                                "dst/resolve-plugin.d.ts",
+    "exports": {
+        ".":                                { "types": "./dst/resolve-plugin.d.ts", "import": "./dst/resolve-plugin.js" },
+        "./package.json":                   "./package.json"
+    },
+    "devDependencies": {
+        "eslint":                           "10.17.0",
+        "@eslint/js":                       "10.0.1",
+        "typescript-eslint":                "8.77.0",
+        "neostandard":                      "0.14.2",
+        "globals":                          "17.15.1",
+        "typescript":                       "6.0.3",
+
+        "@rse/stx":                         "1.1.7",
+        "shx":                              "0.4.0",
+        "mocha":                            "12.0.3",
+
+        "@types/node":                      "26.6.12",
+        "@types/mocha":                     "10.0.10",
+        "@types/npmcli__config":            "6.0.4"
+    },
+    "dependencies": {
+        "@npmcli/config":                   "11.2.1"
+    },
+    "engines": {
+        "npm":                              ">=10.0.0",
+        "node":                             "^22.22.2 || ^24.15.0 || >=26.0.0"
+    },
+    "upd": [
+        "!typescript"
+    ],
+    "files": [
+        "dst/**/*",
+        "CHANGELOG.md",
+        "LICENSE.txt",
+        "README.md"
+    ],
+    "scripts": {
+        "prepublishOnly":                   "npm start build",
+        "test":                             "npm start test",
+        "start":                            "stx -v4 -l warning -c etc/stx.conf"
+    }
+}
+
